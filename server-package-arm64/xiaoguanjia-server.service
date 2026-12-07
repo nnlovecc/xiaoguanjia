@@ -1,0 +1,13 @@
+[Unit]
+Description=XiaoGuanJia Web Server
+After=network.target mysql.service mysqld.service mariadb.service
+
+[Service]
+Type=simple
+WorkingDirectory=/www/wwwroot/xiaoguanjia
+ExecStart=/www/wwwroot/xiaoguanjia/xiaoguanjia-server
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

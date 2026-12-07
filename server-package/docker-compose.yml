@@ -1,0 +1,38 @@
+# 小管家网页版 Docker 部署（可选方式）
+# 使用前先改下面两处密码；server_secret 留空会自动生成并写入容器内的 config.json
+services:
+  db:
+    image: mysql:8
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: 改成你的root密码
+      MYSQL_DATABASE: xiaoguanjia
+      MYSQL_USER: xiaoguanjia
+      MYSQL_PASSWORD: 改成你的数据库密码
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    volumes:
+      - dbdata:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  server:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      XGJ_LISTEN: "0.0.0.0:8787"
+      XGJ_MYSQL_DSN: "xiaoguanjia:改成你的数据库密码@tcp(db:3306)/xiaoguanjia?charset=utf8mb4&parseTime=false"
+      XGJ_TIMEZONE: "Asia/Urumqi"
+    ports:
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - serverdata:/data
+
+volumes:
+  dbdata:
+  serverdata:

@@ -1,0 +1,7 @@
+{
+  "cookie_secure": false,
+  "listen": "127.0.0.1:8787",
+  "mysql_dsn": "xiaoguanjia:在这里填数据库密码@tcp(127.0.0.1:3306)/xiaoguanjia?charset=utf8mb4&parseTime=false",
+  "server_secret": "",
+  "timezone": "Asia/Urumqi"
+}

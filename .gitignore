@@ -1,0 +1,29 @@
+# 构建产物
+*.exe
+*.dll
+*.syso
+build/
+dist/
+wailsjs/
+
+# 本地数据与真实配置（绝不要提交）
+*.db
+*.db-shm
+*.db-wal
+config.json
+*.env
+.env
+
+# 部署包与二进制
+*.zip
+*.tar.gz
+xiaoguanjia-server
+server-package/xiaoguanjia-server
+server-package-arm64/xiaoguanjia-server
+
+# 旧界面备份
+old_walk_ui/
+
+# 系统文件
+.DS_Store
+Thumbs.db
