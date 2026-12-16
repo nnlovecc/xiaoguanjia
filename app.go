@@ -443,10 +443,11 @@ func (a *App) checkReminders() []string {
 // ================= bound methods (called from JS) =================
 
 type MemoDTO struct {
-	ID        int64  `json:"id"`
-	Title     string `json:"title"`
-	Content   string `json:"content"`
-	UpdatedAt string `json:"updatedAt"`
+	ID          int64           `json:"id"`
+	Title       string          `json:"title"`
+	Content     string          `json:"content"`
+	UpdatedAt   string          `json:"updatedAt"`
+	Attachments []AttachmentDTO `json:"attachments"`
 }
 
 func (a *App) ListMemos() ([]MemoDTO, error) {
@@ -454,11 +455,27 @@ func (a *App) ListMemos() ([]MemoDTO, error) {
 	if err != nil {
 		return nil, err
 	}
+	all, err := a.store.ListAllAttachments()
+	if err != nil {
+		return nil, err
+	}
+	byMemo := map[string][]AttachmentDTO{}
+	for _, att := range all {
+		if att.Deleted {
+			continue
+		}
+		byMemo[att.MemoUUID] = append(byMemo[att.MemoUUID], attachmentDTOFromMeta(att.AttachmentMeta))
+	}
 	out := make([]MemoDTO, 0, len(memos))
 	for _, m := range memos {
+		atts := byMemo[m.UUID]
+		if atts == nil {
+			atts = []AttachmentDTO{}
+		}
 		out = append(out, MemoDTO{
 			ID: m.ID, Title: m.Title, Content: m.Content,
-			UpdatedAt: m.UpdatedAt.Format("2006-01-02 15:04"),
+			UpdatedAt:   m.UpdatedAt.Format("2006-01-02 15:04"),
+			Attachments: atts,
 		})
 	}
 	return out, nil
@@ -703,18 +720,18 @@ func (a *App) GeneratePassword() string {
 // ---- subscription bindings ----
 
 type SubDTO struct {
-	ID          int64  `json:"id"`
-	Name        string `json:"name"`
-	Expiry      string `json:"expiry"`
-	RemindDays  string `json:"remindDays"`
-	Price       string `json:"price"`
-	Notes       string `json:"notes"`
-	URL         string `json:"url"`
-	Username    string `json:"username"`
-	HasPassword bool   `json:"hasPassword"`
-	PeriodMonths int   `json:"periodMonths"`
-	AutoRenew   bool   `json:"autoRenew"`
-	DaysLeft    int    `json:"daysLeft"`
+	ID           int64  `json:"id"`
+	Name         string `json:"name"`
+	Expiry       string `json:"expiry"`
+	RemindDays   string `json:"remindDays"`
+	Price        string `json:"price"`
+	Notes        string `json:"notes"`
+	URL          string `json:"url"`
+	Username     string `json:"username"`
+	HasPassword  bool   `json:"hasPassword"`
+	PeriodMonths int    `json:"periodMonths"`
+	AutoRenew    bool   `json:"autoRenew"`
+	DaysLeft     int    `json:"daysLeft"`
 }
 
 func (a *App) ListSubs() ([]SubDTO, error) {
@@ -731,8 +748,8 @@ func (a *App) ListSubs() ([]SubDTO, error) {
 			RemindDays: s.RemindDays, Price: s.Price, Notes: s.Notes,
 			URL: s.URL, Username: s.Username, HasPassword: s.PasswordEnc != "",
 			PeriodMonths: model.NormalizePeriodMonths(s.PeriodMonths),
-			AutoRenew: s.AutoRenew,
-			DaysLeft:  remind.DaysLeft(s.ExpiryDate, now),
+			AutoRenew:    s.AutoRenew,
+			DaysLeft:     remind.DaysLeft(s.ExpiryDate, now),
 		})
 	}
 	return out, nil
@@ -869,13 +886,13 @@ func (a *App) CheckReminders() string {
 // ---- settings bindings ----
 
 type SettingsDTO struct {
-	Host      string `json:"host"`
-	Port      int    `json:"port"`
-	Username  string `json:"username"`
-	Password  string `json:"password"`
-	From      string `json:"from"`
-	To        string `json:"to"`
-	TLSMode   string `json:"tlsMode"`
+	Host         string `json:"host"`
+	Port         int    `json:"port"`
+	Username     string `json:"username"`
+	Password     string `json:"password"`
+	From         string `json:"from"`
+	To           string `json:"to"`
+	TLSMode      string `json:"tlsMode"`
 	SendKey      string `json:"sendKey"`
 	IYUU         string `json:"iyuu"`
 	Autostart    bool   `json:"autostart"`

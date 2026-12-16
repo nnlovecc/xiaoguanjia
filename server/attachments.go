@@ -10,40 +10,43 @@ import (
 	"xiaoguanjia/internal/model"
 )
 
-// Memo attachments (web only; not part of desktop sync). File bytes are
-// stored encrypted at rest with the server key (same protection as the
-// settings blob), metadata in memo_attachments.
+// Memo attachments, shared by web (session auth) and desktop sync
+// (Bearer sync token). File bytes are stored encrypted at rest with
+// the server key; metadata in memo_attachments with tombstones so
+// deletions sync both ways.
 
 const (
-	maxAttachmentSize  = 10 << 20 // 10 MiB per file
-	maxAttachmentsMemo = 20
+	maxAttachmentSize  = model.MaxAttachmentSize
+	maxAttachmentsMemo = model.MaxAttachmentsMemo
 )
 
-// extension -> mime. Images are served inline; everything else downloads.
-var attachmentTypes = map[string]string{
-	".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
-	".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp",
-	".pdf": "application/pdf", ".txt": "text/plain", ".md": "text/markdown",
-	".zip": "application/zip", ".doc": "application/msword",
-	".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-	".xls":  "application/vnd.ms-excel",
-	".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-	".ppt":  "application/vnd.ms-powerpoint",
-	".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-	".csv":  "text/csv", ".json": "application/json",
-	".mp3": "audio/mpeg", ".mp4": "video/mp4",
+var attachmentTypes = model.AttachmentTypes
+
+// requireSessionOrToken allows web session or desktop sync token.
+func (srv *Server) requireSessionOrToken(w http.ResponseWriter, r *http.Request) bool {
+	if srv.sessionAuthed(r) || srv.tokenAuthed(r) {
+		return true
+	}
+	writeErr(w, http.StatusUnauthorized, "未登录或登录已过期")
+	return false
 }
 
 func attachmentDTO(a AttachmentMeta) map[string]interface{} {
+	updated := a.UpdatedAt
+	if updated == "" {
+		updated = a.CreatedAt
+	}
 	return map[string]interface{}{
 		"id": a.UUID, "memoId": a.MemoUUID, "name": a.Filename,
 		"mime": a.Mime, "size": a.Size, "createdAt": formatDisplayTime(a.CreatedAt),
+		"createdAtRaw": a.CreatedAt, "updatedAt": updated,
+		"deleted": a.Deleted, "deviceId": a.DeviceID,
 		"isImage": strings.HasPrefix(a.Mime, "image/"),
 	}
 }
 
 func (srv *Server) handleUploadAttachment(w http.ResponseWriter, r *http.Request) {
-	if !srv.requireSession(w, r) {
+	if !srv.requireSessionOrToken(w, r) {
 		return
 	}
 	memoUUID := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/memos/"), "/attachments")
@@ -60,19 +63,40 @@ func (srv *Server) handleUploadAttachment(w http.ResponseWriter, r *http.Request
 		writeErr(w, 404, "备忘不存在，请先保存备忘再添加附件")
 		return
 	}
-	count, err := srv.store.CountAttachments(memoUUID)
-	if err != nil {
-		writeErr(w, 500, err.Error())
-		return
-	}
-	if count >= maxAttachmentsMemo {
-		writeErr(w, 400, fmt.Sprintf("每条备忘最多 %d 个附件", maxAttachmentsMemo))
-		return
-	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxAttachmentSize+(1<<20))
 	if err := r.ParseMultipartForm(1 << 20); err != nil {
 		writeErr(w, 400, "文件太大或上传格式不正确（单个附件上限 10MB）")
 		return
+	}
+	// Desktop sync uploads carry the client UUID + version stamps so
+	// re-uploads are idempotent and a newer tombstone wins.
+	clientUUID := strings.TrimSpace(r.FormValue("uuid"))
+	updatedAt := strings.TrimSpace(r.FormValue("updatedAt"))
+	deviceID := strings.TrimSpace(r.FormValue("deviceId"))
+	createdAt := strings.TrimSpace(r.FormValue("createdAt"))
+	if clientUUID != "" {
+		if existing, err := srv.store.GetAttachmentMeta(clientUUID); err == nil {
+			existingUpdated := existing.UpdatedAt
+			if existingUpdated == "" {
+				existingUpdated = existing.CreatedAt
+			}
+			if model.CompareVersions(existingUpdated, existing.DeviceID, updatedAt, deviceID) >= 0 {
+				// Server already has this version or a newer one
+				// (possibly a tombstone): return it, change nothing.
+				writeJSON(w, 200, attachmentDTO(existing))
+				return
+			}
+		}
+	} else {
+		count, err := srv.store.CountAttachments(memoUUID)
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		if count >= maxAttachmentsMemo {
+			writeErr(w, 400, fmt.Sprintf("每条备忘最多 %d 个附件", maxAttachmentsMemo))
+			return
+		}
 	}
 	file, header, err := r.FormFile("file")
 	if err != nil {
@@ -114,11 +138,23 @@ func (srv *Server) handleUploadAttachment(w http.ResponseWriter, r *http.Request
 		writeErr(w, 500, err.Error())
 		return
 	}
-	meta := AttachmentMeta{
-		UUID: model.NewUUID(), MemoUUID: memoUUID, Filename: name,
-		Mime: mime, Size: int64(len(data)), CreatedAt: model.NowStr(),
+	now := model.NowStr()
+	if createdAt == "" {
+		createdAt = now
 	}
-	if err := srv.store.InsertAttachment(meta, enc); err != nil {
+	if updatedAt == "" {
+		updatedAt = now
+	}
+	uuid := clientUUID
+	if uuid == "" {
+		uuid = model.NewUUID()
+	}
+	meta := AttachmentMeta{
+		UUID: uuid, MemoUUID: memoUUID, Filename: name,
+		Mime: mime, Size: int64(len(data)),
+		CreatedAt: createdAt, UpdatedAt: updatedAt, DeviceID: deviceID,
+	}
+	if err := srv.store.UpsertAttachment(meta, enc); err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}
@@ -126,7 +162,7 @@ func (srv *Server) handleUploadAttachment(w http.ResponseWriter, r *http.Request
 }
 
 func (srv *Server) handleListAttachments(w http.ResponseWriter, r *http.Request) {
-	if !srv.requireSession(w, r) {
+	if !srv.requireSessionOrToken(w, r) {
 		return
 	}
 	memoUUID := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/memos/"), "/attachments")
@@ -142,8 +178,26 @@ func (srv *Server) handleListAttachments(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, 200, out)
 }
 
+// handleListAllAttachmentsSync returns all attachment metadata
+// including tombstones, for desktop sync reconciliation.
+func (srv *Server) handleListAllAttachmentsSync(w http.ResponseWriter, r *http.Request) {
+	if !srv.requireSessionOrToken(w, r) {
+		return
+	}
+	list, err := srv.store.ListAllAttachmentsSync()
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	out := []map[string]interface{}{}
+	for _, a := range list {
+		out = append(out, attachmentDTO(a))
+	}
+	writeJSON(w, 200, out)
+}
+
 func (srv *Server) handleDownloadAttachment(w http.ResponseWriter, r *http.Request) {
-	if !srv.requireSession(w, r) {
+	if !srv.requireSessionOrToken(w, r) {
 		return
 	}
 	uuid := strings.TrimPrefix(r.URL.Path, "/api/attachments/")
@@ -183,11 +237,27 @@ func urlEscapeFilename(name string) string {
 }
 
 func (srv *Server) handleDeleteAttachment(w http.ResponseWriter, r *http.Request) {
-	if !srv.requireSession(w, r) {
+	if !srv.requireSessionOrToken(w, r) {
 		return
 	}
 	uuid := strings.TrimPrefix(r.URL.Path, "/api/attachments/")
-	if err := srv.store.DeleteAttachment(uuid); err != nil {
+	// Desktop sync passes its version stamps for LWW.
+	updatedAt := r.Header.Get("X-Updated-At")
+	deviceID := r.Header.Get("X-Device-Id")
+	if updatedAt != "" {
+		if existing, err := srv.store.GetAttachmentMeta(uuid); err == nil && !existing.Deleted {
+			existingUpdated := existing.UpdatedAt
+			if existingUpdated == "" {
+				existingUpdated = existing.CreatedAt
+			}
+			if model.CompareVersions(existingUpdated, existing.DeviceID, updatedAt, deviceID) > 0 {
+				// A newer live version exists; deletion loses.
+				writeJSON(w, 200, attachmentDTO(existing))
+				return
+			}
+		}
+	}
+	if err := srv.store.DeleteAttachment(uuid, updatedAt, deviceID); err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}

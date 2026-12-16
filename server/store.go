@@ -106,6 +106,16 @@ func (s *ServerStore) migrate() error {
 	if err := s.addColumnIfMissing("subscriptions", "period_months", "INT NOT NULL DEFAULT 12"); err != nil {
 		return fmt.Errorf("migrate: %w", err)
 	}
+	// Attachment sync columns (desktop sync; tombstones propagate deletes).
+	for col, def := range map[string]string{
+		"updated_at": "VARCHAR(40) DEFAULT ''",
+		"deleted":    "TINYINT DEFAULT 0",
+		"device_id":  "VARCHAR(64) DEFAULT ''",
+	} {
+		if err := s.addColumnIfMissing("memo_attachments", col, def); err != nil {
+			return fmt.Errorf("migrate: %w", err)
+		}
+	}
 	return nil
 }
 
@@ -682,13 +692,19 @@ func boolInt(b bool) int {
 
 // ---- memo attachments ----
 
-type AttachmentMeta struct {
-	UUID      string
-	MemoUUID  string
-	Filename  string
-	Mime      string
-	Size      int64
-	CreatedAt string
+type AttachmentMeta = model.AttachmentMeta
+
+const attCols = `uuid, memo_uuid, filename, mime, size, created_at, updated_at, deleted, device_id`
+
+func scanAttMeta(rows interface{ Scan(...interface{}) error }) (AttachmentMeta, error) {
+	var a AttachmentMeta
+	var del int
+	err := rows.Scan(&a.UUID, &a.MemoUUID, &a.Filename, &a.Mime, &a.Size, &a.CreatedAt, &a.UpdatedAt, &del, &a.DeviceID)
+	a.Deleted = del != 0
+	if a.UpdatedAt == "" {
+		a.UpdatedAt = a.CreatedAt
+	}
+	return a, err
 }
 
 func (s *ServerStore) MemoExists(uuid string) (bool, error) {
@@ -699,26 +715,37 @@ func (s *ServerStore) MemoExists(uuid string) (bool, error) {
 
 func (s *ServerStore) CountAttachments(memoUUID string) (int, error) {
 	var n int
-	err := s.db.QueryRow(`SELECT COUNT(*) FROM memo_attachments WHERE memo_uuid = ?`, memoUUID).Scan(&n)
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM memo_attachments WHERE memo_uuid = ? AND deleted = 0`, memoUUID).Scan(&n)
 	return n, err
 }
 
-func (s *ServerStore) InsertAttachment(meta AttachmentMeta, encData []byte) error {
-	_, err := s.db.Exec(`INSERT INTO memo_attachments(uuid, memo_uuid, filename, mime, size, data, created_at) VALUES(?, ?, ?, ?, ?, ?, ?)`,
-		meta.UUID, meta.MemoUUID, meta.Filename, meta.Mime, meta.Size, encData, meta.CreatedAt)
+// UpsertAttachment inserts or replaces an attachment (desktop sync
+// uploads carry a client UUID and may repeat).
+func (s *ServerStore) UpsertAttachment(meta AttachmentMeta, encData []byte) error {
+	if meta.UpdatedAt == "" {
+		meta.UpdatedAt = meta.CreatedAt
+	}
+	_, err := s.db.Exec(`INSERT INTO memo_attachments(uuid, memo_uuid, filename, mime, size, data, created_at, updated_at, deleted, device_id)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+		ON DUPLICATE KEY UPDATE memo_uuid=VALUES(memo_uuid), filename=VALUES(filename),
+			mime=VALUES(mime), size=VALUES(size), data=VALUES(data),
+			created_at=VALUES(created_at), updated_at=VALUES(updated_at),
+			deleted=0, device_id=VALUES(device_id)`,
+		meta.UUID, meta.MemoUUID, meta.Filename, meta.Mime, meta.Size, encData,
+		meta.CreatedAt, meta.UpdatedAt, meta.DeviceID)
 	return err
 }
 
-func (s *ServerStore) ListAttachments(memoUUID string) ([]AttachmentMeta, error) {
-	rows, err := s.db.Query(`SELECT uuid, memo_uuid, filename, mime, size, created_at FROM memo_attachments WHERE memo_uuid = ? ORDER BY created_at ASC`, memoUUID)
+func (s *ServerStore) listAttachments(where string, args ...interface{}) ([]AttachmentMeta, error) {
+	rows, err := s.db.Query(`SELECT `+attCols+` FROM memo_attachments `+where+` ORDER BY created_at ASC`, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []AttachmentMeta{}
 	for rows.Next() {
-		var a AttachmentMeta
-		if err := rows.Scan(&a.UUID, &a.MemoUUID, &a.Filename, &a.Mime, &a.Size, &a.CreatedAt); err != nil {
+		a, err := scanAttMeta(rows)
+		if err != nil {
 			return nil, err
 		}
 		out = append(out, a)
@@ -726,38 +753,60 @@ func (s *ServerStore) ListAttachments(memoUUID string) ([]AttachmentMeta, error)
 	return out, rows.Err()
 }
 
-// ListAllAttachmentMeta groups attachment metadata by memo for list views.
+func (s *ServerStore) ListAttachments(memoUUID string) ([]AttachmentMeta, error) {
+	return s.listAttachments(`WHERE memo_uuid = ? AND deleted = 0`, memoUUID)
+}
+
+// ListAllAttachmentMeta groups live attachment metadata by memo.
 func (s *ServerStore) ListAllAttachmentMeta() (map[string][]AttachmentMeta, error) {
-	rows, err := s.db.Query(`SELECT uuid, memo_uuid, filename, mime, size, created_at FROM memo_attachments ORDER BY created_at ASC`)
+	list, err := s.listAttachments(`WHERE deleted = 0`)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	out := map[string][]AttachmentMeta{}
-	for rows.Next() {
-		var a AttachmentMeta
-		if err := rows.Scan(&a.UUID, &a.MemoUUID, &a.Filename, &a.Mime, &a.Size, &a.CreatedAt); err != nil {
-			return nil, err
-		}
+	for _, a := range list {
 		out[a.MemoUUID] = append(out[a.MemoUUID], a)
 	}
-	return out, rows.Err()
+	return out, nil
+}
+
+// ListAllAttachmentsSync returns all attachment metadata including
+// tombstones, for desktop sync reconciliation.
+func (s *ServerStore) ListAllAttachmentsSync() ([]AttachmentMeta, error) {
+	return s.listAttachments(``)
+}
+
+// GetAttachmentMeta returns metadata including tombstones.
+func (s *ServerStore) GetAttachmentMeta(uuid string) (AttachmentMeta, error) {
+	return scanAttMeta(s.db.QueryRow(`SELECT `+attCols+` FROM memo_attachments WHERE uuid = ?`, uuid))
 }
 
 func (s *ServerStore) GetAttachment(uuid string) (AttachmentMeta, []byte, error) {
 	var a AttachmentMeta
 	var data []byte
-	err := s.db.QueryRow(`SELECT uuid, memo_uuid, filename, mime, size, created_at, data FROM memo_attachments WHERE uuid = ?`, uuid).
-		Scan(&a.UUID, &a.MemoUUID, &a.Filename, &a.Mime, &a.Size, &a.CreatedAt, &data)
+	var del int
+	err := s.db.QueryRow(`SELECT `+attCols+`, data FROM memo_attachments WHERE uuid = ? AND deleted = 0`, uuid).
+		Scan(&a.UUID, &a.MemoUUID, &a.Filename, &a.Mime, &a.Size, &a.CreatedAt, &a.UpdatedAt, &del, &a.DeviceID, &data)
+	if a.UpdatedAt == "" {
+		a.UpdatedAt = a.CreatedAt
+	}
 	return a, data, err
 }
 
-func (s *ServerStore) DeleteAttachment(uuid string) error {
-	_, err := s.db.Exec(`DELETE FROM memo_attachments WHERE uuid = ?`, uuid)
+// DeleteAttachment tombstones an attachment so the deletion syncs to
+// desktop clients. updatedAt/deviceID come from the deleting client
+// when available (sync LWW); empty means stamp now.
+func (s *ServerStore) DeleteAttachment(uuid, updatedAt, deviceID string) error {
+	if updatedAt == "" {
+		updatedAt = model.NowStr()
+	}
+	_, err := s.db.Exec(`UPDATE memo_attachments SET deleted = 1, data = NULL, updated_at = ?, device_id = ? WHERE uuid = ?`,
+		updatedAt, deviceID, uuid)
 	return err
 }
 
 func (s *ServerStore) DeleteAttachmentsOfMemo(memoUUID string) error {
-	_, err := s.db.Exec(`DELETE FROM memo_attachments WHERE memo_uuid = ?`, memoUUID)
+	_, err := s.db.Exec(`UPDATE memo_attachments SET deleted = 1, data = NULL, updated_at = ? WHERE memo_uuid = ? AND deleted = 0`,
+		model.NowStr(), memoUUID)
 	return err
 }

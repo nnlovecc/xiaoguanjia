@@ -104,6 +104,7 @@ func main() {
 	mux.HandleFunc("DELETE /api/memos/", srv.handleDeleteMemo)
 	mux.HandleFunc("POST /api/memos/", srv.handleUploadAttachment)
 	mux.HandleFunc("GET /api/memos/", srv.handleListAttachments)
+	mux.HandleFunc("GET /api/attachments", srv.handleListAllAttachmentsSync)
 	mux.HandleFunc("GET /api/attachments/", srv.handleDownloadAttachment)
 	mux.HandleFunc("DELETE /api/attachments/", srv.handleDeleteAttachment)
 	mux.HandleFunc("GET /api/creds", srv.handleListCreds)

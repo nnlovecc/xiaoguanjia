@@ -53,23 +53,60 @@ func NormalizeCategory(c string) string {
 }
 
 type Subscription struct {
-	ID         int64
-	UUID       string
-	Name       string
-	ExpiryDate time.Time
-	RemindDays  string // comma separated, e.g. "7,3,1"
-	Price       string
-	Notes       string
-	URL         string
-	Username    string
-	PasswordEnc string // encrypted with the vault key, like credential passwords
-	PeriodMonths int   // renewal period for the "顺延" action; 12 = yearly
-	AutoRenew   bool
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
-	Deleted    bool
-	DeviceID   string
+	ID           int64
+	UUID         string
+	Name         string
+	ExpiryDate   time.Time
+	RemindDays   string // comma separated, e.g. "7,3,1"
+	Price        string
+	Notes        string
+	URL          string
+	Username     string
+	PasswordEnc  string // encrypted with the vault key, like credential passwords
+	PeriodMonths int    // renewal period for the "顺延" action; 12 = yearly
+	AutoRenew    bool
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+	Deleted      bool
+	DeviceID     string
 }
+
+// AttachmentMeta is memo attachment metadata shared by desktop, server
+// and sync. File bytes travel separately (multipart upload / download),
+// never inside the sync JSON.
+type AttachmentMeta struct {
+	UUID      string `json:"id"`
+	MemoUUID  string `json:"memoId"`
+	Filename  string `json:"name"`
+	Mime      string `json:"mime"`
+	Size      int64  `json:"size"`
+	CreatedAt string `json:"createdAtRaw"`
+	UpdatedAt string `json:"updatedAt"`
+	Deleted   bool   `json:"deleted"`
+	DeviceID  string `json:"deviceId"`
+}
+
+// AttachmentTypes maps allowed extensions to mime types. Images are
+// served inline; everything else downloads. Executables/scripts/svg
+// are deliberately excluded.
+var AttachmentTypes = map[string]string{
+	".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+	".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp",
+	".pdf": "application/pdf", ".txt": "text/plain", ".md": "text/markdown",
+	".zip": "application/zip", ".doc": "application/msword",
+	".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+	".xls":  "application/vnd.ms-excel",
+	".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+	".ppt":  "application/vnd.ms-powerpoint",
+	".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+	".csv":  "text/csv", ".json": "application/json",
+	".mp3": "audio/mpeg", ".mp4": "video/mp4",
+}
+
+const (
+	MaxAttachmentSize  = 10 << 20 // 10 MiB per file
+	MaxAttachmentsMemo = 20
+)
 
 // ---- sync wire types ----
 // Timestamps are UTC RFC3339Nano strings. Conflict resolution is
@@ -102,21 +139,21 @@ type CredSync struct {
 }
 
 type SubSync struct {
-	UUID       string `json:"uuid"`
-	Name       string `json:"name"`
-	ExpiryDate string `json:"expiryDate"` // 2006-01-02
-	RemindDays string `json:"remindDays"`
-	Price       string `json:"price"`
-	Notes       string `json:"notes"`
-	URL         string `json:"url"`
-	Username    string `json:"username"`
-	PasswordEnc string `json:"passwordEnc"`
-	PeriodMonths int   `json:"periodMonths"`
-	AutoRenew   bool   `json:"autoRenew"`
-	CreatedAt  string `json:"createdAt"`
-	UpdatedAt  string `json:"updatedAt"`
-	Deleted    bool   `json:"deleted"`
-	DeviceID   string `json:"deviceId"`
+	UUID         string `json:"uuid"`
+	Name         string `json:"name"`
+	ExpiryDate   string `json:"expiryDate"` // 2006-01-02
+	RemindDays   string `json:"remindDays"`
+	Price        string `json:"price"`
+	Notes        string `json:"notes"`
+	URL          string `json:"url"`
+	Username     string `json:"username"`
+	PasswordEnc  string `json:"passwordEnc"`
+	PeriodMonths int    `json:"periodMonths"`
+	AutoRenew    bool   `json:"autoRenew"`
+	CreatedAt    string `json:"createdAt"`
+	UpdatedAt    string `json:"updatedAt"`
+	Deleted      bool   `json:"deleted"`
+	DeviceID     string `json:"deviceId"`
 }
 
 type ReminderLogSync struct {

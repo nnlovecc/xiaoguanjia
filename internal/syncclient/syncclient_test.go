@@ -24,6 +24,10 @@ type fakeSyncServer struct {
 }
 
 func (f *fakeSyncServer) handler(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/api/attachments" {
+		_, _ = w.Write([]byte("[]"))
+		return
+	}
 	var push model.SyncPush
 	if err := json.NewDecoder(r.Body).Decode(&push); err != nil {
 		http.Error(w, "bad", 400)

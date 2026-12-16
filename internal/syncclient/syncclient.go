@@ -125,6 +125,12 @@ func (c *Client) Sync() (Result, error) {
 		res.Changed = res.Changed || res2.Changed
 		res.VerifierChanged = res.VerifierChanged || res2.VerifierChanged
 	}
+	// Attachments reconcile after memos so uploads find their memo.
+	if attChanged, err := c.syncAttachments(); err != nil {
+		return res, err
+	} else if attChanged {
+		res.Changed = true
+	}
 	return res, nil
 }
 

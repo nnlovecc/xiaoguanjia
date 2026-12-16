@@ -94,6 +94,9 @@ func (s *Store) migrate() error {
 			return fmt.Errorf("migrate index: %w", err)
 		}
 	}
+	if err := s.migrateAttachments(); err != nil {
+		return err
+	}
 	return s.backfill()
 }
 
@@ -228,6 +231,9 @@ func (s *Store) UpdateMemo(id int64, title, content string) error {
 }
 
 func (s *Store) DeleteMemo(id int64) error {
+	if err := s.tombstoneAttachmentsOfMemo(id); err != nil {
+		return err
+	}
 	_, err := s.db.Exec(`UPDATE memos SET deleted = 1, dirty = 1, updated_at = ?, device_id = ? WHERE id = ?`,
 		model.NowStr(), s.deviceID, id)
 	return err
@@ -569,7 +575,7 @@ func (s *Store) ApplyReminderLog(rows []model.ReminderLogSync) error {
 
 // MarkAllDirty flags every row for re-upload (used when the sync server changes).
 func (s *Store) MarkAllDirty() error {
-	for _, table := range []string{"memos", "vault_entries", "subscriptions"} {
+	for _, table := range []string{"memos", "vault_entries", "subscriptions", "memo_attachments"} {
 		if _, err := s.db.Exec(fmt.Sprintf(`UPDATE %s SET dirty = 1`, table)); err != nil {
 			return err
 		}

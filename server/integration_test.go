@@ -32,7 +32,7 @@ func TestSyncIntegration(t *testing.T) {
 		t.Fatalf("open mysql: %v", err)
 	}
 	// Clean slate.
-	for _, tbl := range []string{"memos", "vault_entries", "subscriptions", "reminder_log", "sync_blobs", "kv", "sessions"} {
+	for _, tbl := range []string{"memos", "vault_entries", "subscriptions", "reminder_log", "sync_blobs", "kv", "sessions", "memo_attachments"} {
 		if _, err := st.db.Exec("DELETE FROM " + tbl); err != nil {
 			t.Fatal(err)
 		}
@@ -50,6 +50,11 @@ func TestSyncIntegration(t *testing.T) {
 	mux.HandleFunc("GET /api/memos", srv.handleListMemos)
 	mux.HandleFunc("POST /api/memos", srv.handleSaveMemo)
 	mux.HandleFunc("DELETE /api/memos/", srv.handleDeleteMemo)
+	mux.HandleFunc("POST /api/memos/", srv.handleUploadAttachment)
+	mux.HandleFunc("GET /api/memos/", srv.handleListAttachments)
+	mux.HandleFunc("GET /api/attachments", srv.handleListAllAttachmentsSync)
+	mux.HandleFunc("GET /api/attachments/", srv.handleDownloadAttachment)
+	mux.HandleFunc("DELETE /api/attachments/", srv.handleDeleteAttachment)
 	mux.HandleFunc("GET /api/creds", srv.handleListCreds)
 	mux.HandleFunc("POST /api/creds", srv.handleSaveCred)
 	mux.HandleFunc("GET /api/vault/meta", srv.handleGetVaultMeta)
