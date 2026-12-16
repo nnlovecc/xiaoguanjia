@@ -104,6 +104,15 @@ function webAPI() {
       return req("POST", "/api/memos", { id: sid(id), title, content, createdAt: cur ? cur.createdAtRaw : "" });
     },
     DeleteMemo: (id) => req("DELETE", "/api/memos/" + encodeURIComponent(id)),
+    UploadAttachment: async (memoId, file) => {
+      const fd = new FormData();
+      fd.append("file", file, file.name || "粘贴的图片.png");
+      const res = await fetch("/api/memos/" + encodeURIComponent(memoId) + "/attachments", { method: "POST", body: fd });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || ("上传失败（" + res.status + "）"));
+      return data;
+    },
+    DeleteAttachment: (id) => req("DELETE", "/api/attachments/" + encodeURIComponent(id)),
     VaultStatus: async () => {
       const meta = await req("GET", "/api/vault/meta");
       return { initialized: meta.initialized, unlocked: !!vault.key };
@@ -425,14 +434,18 @@ function memoBodyHTML() {
   } else if (list.length === 0) {
     body = '<div class="empty-state"><div class="es-icon">' + ICONS.search + '</div><h3>没找到相关备忘</h3><p>换个关键词试试。</p></div>';
   } else {
-    body = '<div class="memo-grid">' + list.map((m) =>
-      '<div class="card memo-card" data-id="' + m.id + '">' +
+    body = '<div class="memo-grid">' + list.map((m) => {
+      const atts = m.attachments || [];
+      const firstImg = atts.find((a) => a.isImage);
+      return '<div class="card memo-card" data-id="' + m.id + '">' +
+      (firstImg ? '<img class="memo-thumb" src="/api/attachments/' + firstImg.id + '" alt="">' : '') +
       '<div class="memo-title">' + esc(m.title) + '</div>' +
       '<div class="memo-snippet">' + esc(m.content || "（无内容）") + '</div>' +
       '<div class="memo-foot"><span class="memo-time">' + esc(m.updatedAt) + '</span>' +
+      (atts.length ? '<span class="memo-att-count" title="附件">📎 ' + atts.length + '</span>' : '') +
       '<span class="memo-actions"><button class="icon-btn" data-act="edit" title="编辑">' + ICONS.pencil + '</button>' +
-      '<button class="icon-btn danger" data-act="del" title="删除">' + ICONS.trash + '</button></span></div></div>'
-    ).join("") + '</div>';
+      '<button class="icon-btn danger" data-act="del" title="删除">' + ICONS.trash + '</button></span></div></div>';
+    }).join("") + '</div>';
   }
   return body;
 }
@@ -474,22 +487,90 @@ function renderMemos() {
   $("#memo-new").onclick = () => memoEditor(null);
   bindMemoCards();
 }
+function fmtSize(n) {
+  if (n < 1024) return n + " B";
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB";
+  return (n / 1024 / 1024).toFixed(1) + " MB";
+}
 function memoEditor(memo) {
   const isNew = !memo;
+  const pending = []; // files chosen before first save (new memo)
+  let atts = memo ? (memo.attachments || []).slice() : [];
+  const attSection = IS_WAILS
+    ? '<div class="f-group"><label class="f-label">图片与附件</label><div class="f-hint">附件在网页版管理，桌面版暂不支持查看。</div></div>'
+    : '<div class="f-group"><label class="f-label">图片与附件</label>' +
+      '<div id="me-atts" class="att-list"></div>' +
+      '<button type="button" class="btn btn-sm" id="me-att-add">' + ICONS.upload + '添加图片/附件</button>' +
+      '<input type="file" id="me-att-file" multiple hidden accept="image/png,image/jpeg,image/gif,image/webp,image/bmp,.pdf,.txt,.md,.zip,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.json,.mp3,.mp4">' +
+      '<div class="f-hint">单个上限 10MB，每条最多 20 个；也可以直接粘贴图片。</div></div>';
   openModal(isNew ? "新建备忘" : "编辑备忘",
     '<div class="f-group"><label class="f-label">标题</label><input type="text" id="me-title" placeholder="给这条备忘起个标题" value="' + esc(memo ? memo.title : "") + '"></div>' +
     '<div class="f-group"><label class="f-label">内容</label><textarea id="me-content" rows="9" placeholder="写点什么…">' + esc(memo ? memo.content : "") + '</textarea></div>' +
+    attSection +
     (memo ? '<div class="f-hint">最后修改：' + esc(memo.updatedAt) + '</div>' : ''),
     (isNew ? '' : '<button class="btn btn-ghost-danger" id="me-del">删除</button>') +
     '<span class="spacer"></span><button class="btn" id="me-cancel">取消</button><button class="btn btn-primary" id="me-save">保存</button>');
   $("#me-title").focus();
   $("#me-cancel").onclick = closeModal;
-  if (!isNew) $("#me-del").onclick = () => confirmModal("删除备忘", "确定要删除这条备忘吗？删除后无法恢复。", "删除", async () => {
+  if (!isNew) $("#me-del").onclick = () => confirmModal("删除备忘", "确定要删除这条备忘吗？附件也会一并删除，无法恢复。", "删除", async () => {
     try { await App().DeleteMemo(memo.id); await refreshMemos(); renderMemos(); toast("已删除", "success"); } catch (e) { toastErr(e); }
   });
+  function renderAtts() {
+    const box = $("#me-atts");
+    if (!box) return;
+    const items = atts.map((a) =>
+      '<div class="att-item">' +
+      (a.isImage ? '<a href="/api/attachments/' + a.id + '" target="_blank" rel="noopener"><img class="att-thumb" src="/api/attachments/' + a.id + '" alt=""></a>'
+                 : '<span class="att-file-icon">📄</span>') +
+      '<span class="att-name" title="' + esc(a.name) + '">' + esc(a.name) + '</span>' +
+      '<span class="att-size">' + fmtSize(a.size) + '</span>' +
+      '<a class="icon-btn" href="/api/attachments/' + a.id + '?download=1" title="下载">' + ICONS.upload + '</a>' +
+      '<button type="button" class="icon-btn danger" data-att-del="' + a.id + '" title="删除附件">' + ICONS.trash + '</button></div>');
+    const pend = pending.map((f, i) =>
+      '<div class="att-item att-pending"><span class="att-file-icon">' + (f.type.startsWith("image/") ? "🖼️" : "📄") + '</span>' +
+      '<span class="att-name" title="' + esc(f.name) + '">' + esc(f.name) + '</span>' +
+      '<span class="att-size">' + fmtSize(f.size) + ' · 保存后上传</span>' +
+      '<button type="button" class="icon-btn danger" data-pend-del="' + i + '" title="移除">' + ICONS.trash + '</button></div>');
+    box.innerHTML = items.concat(pend).join("") || '<div class="f-hint">暂无附件</div>';
+    $$("[data-att-del]", box).forEach((b) => b.onclick = async () => {
+      try {
+        await App().DeleteAttachment(b.dataset.attDel);
+        atts = atts.filter((a) => a.id !== b.dataset.attDel);
+        if (memo) memo.attachments = atts;
+        renderAtts(); toast("附件已删除", "success");
+      } catch (e) { toastErr(e); }
+    });
+    $$("[data-pend-del]", box).forEach((b) => b.onclick = () => { pending.splice(Number(b.dataset.pendDel), 1); renderAtts(); });
+  }
+  async function addFiles(files) {
+    for (const f of files) {
+      if (f.size > 10 * 1024 * 1024) { toast("「" + f.name + "」超过 10MB，已跳过", "error"); continue; }
+      if (atts.length + pending.length >= 20) { toast("每条备忘最多 20 个附件", "error"); break; }
+      if (memo) {
+        try { atts.push(await App().UploadAttachment(memo.id, f)); memo.attachments = atts; }
+        catch (e) { toastErr(e); }
+      } else pending.push(f);
+    }
+    renderAtts();
+  }
+  if (!IS_WAILS) {
+    renderAtts();
+    const fileInp = $("#me-att-file");
+    $("#me-att-add").onclick = () => fileInp.click();
+    fileInp.onchange = () => { addFiles(Array.from(fileInp.files)); fileInp.value = ""; };
+    $("#me-content").addEventListener("paste", (e) => {
+      const files = Array.from((e.clipboardData || {}).files || []).filter((f) => f.type.startsWith("image/"));
+      if (files.length) { e.preventDefault(); addFiles(files.map((f) => new File([f], f.name || ("粘贴图片-" + Date.now() + ".png"), { type: f.type }))); }
+    });
+  }
   $("#me-save").onclick = async () => {
     try {
-      await App().SaveMemo(memo ? memo.id : "", $("#me-title").value, $("#me-content").value);
+      const saved = await App().SaveMemo(memo ? memo.id : "", $("#me-title").value, $("#me-content").value);
+      if (pending.length && saved && saved.id) {
+        for (const f of pending) {
+          try { await App().UploadAttachment(saved.id, f); } catch (e) { toastErr(e); }
+        }
+      }
       closeModal(); await refreshMemos(); renderMemos(); toast("已保存", "success");
     } catch (e) { toastErr(e); }
   };

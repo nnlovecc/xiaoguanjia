@@ -72,6 +72,12 @@ func (s *ServerStore) migrate() error {
 		`INSERT IGNORE INTO sync_counter(id, seq) VALUES(1, 0)`,
 		`CREATE TABLE IF NOT EXISTS kv (k VARCHAR(64) PRIMARY KEY, v TEXT) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
 		`CREATE TABLE IF NOT EXISTS sessions (token_hash CHAR(64) PRIMARY KEY, expires_at BIGINT) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+		`CREATE TABLE IF NOT EXISTS memo_attachments (
+			uuid VARCHAR(36) PRIMARY KEY,
+			memo_uuid VARCHAR(36), filename VARCHAR(255), mime VARCHAR(100),
+			size BIGINT, data LONGBLOB, created_at VARCHAR(40),
+			INDEX idx_att_memo (memo_uuid)
+		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
 	}
 	for _, q := range stmts {
 		if _, err := s.db.Exec(q); err != nil {
@@ -638,7 +644,7 @@ func (s *ServerStore) ListSubs() ([]model.Subscription, error) {
 			RemindDays: ss.RemindDays, Price: ss.Price, Notes: ss.Notes,
 			URL: ss.URL, Username: ss.Username, PasswordEnc: ss.PasswordEnc,
 			PeriodMonths: ss.PeriodMonths,
-			AutoRenew: ss.AutoRenew, Deleted: ss.Deleted, DeviceID: ss.DeviceID,
+			AutoRenew:    ss.AutoRenew, Deleted: ss.Deleted, DeviceID: ss.DeviceID,
 		})
 	}
 	return out, nil
@@ -672,4 +678,86 @@ func boolInt(b bool) int {
 		return 1
 	}
 	return 0
+}
+
+// ---- memo attachments ----
+
+type AttachmentMeta struct {
+	UUID      string
+	MemoUUID  string
+	Filename  string
+	Mime      string
+	Size      int64
+	CreatedAt string
+}
+
+func (s *ServerStore) MemoExists(uuid string) (bool, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM memos WHERE uuid = ? AND deleted = 0`, uuid).Scan(&n)
+	return n > 0, err
+}
+
+func (s *ServerStore) CountAttachments(memoUUID string) (int, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM memo_attachments WHERE memo_uuid = ?`, memoUUID).Scan(&n)
+	return n, err
+}
+
+func (s *ServerStore) InsertAttachment(meta AttachmentMeta, encData []byte) error {
+	_, err := s.db.Exec(`INSERT INTO memo_attachments(uuid, memo_uuid, filename, mime, size, data, created_at) VALUES(?, ?, ?, ?, ?, ?, ?)`,
+		meta.UUID, meta.MemoUUID, meta.Filename, meta.Mime, meta.Size, encData, meta.CreatedAt)
+	return err
+}
+
+func (s *ServerStore) ListAttachments(memoUUID string) ([]AttachmentMeta, error) {
+	rows, err := s.db.Query(`SELECT uuid, memo_uuid, filename, mime, size, created_at FROM memo_attachments WHERE memo_uuid = ? ORDER BY created_at ASC`, memoUUID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []AttachmentMeta{}
+	for rows.Next() {
+		var a AttachmentMeta
+		if err := rows.Scan(&a.UUID, &a.MemoUUID, &a.Filename, &a.Mime, &a.Size, &a.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// ListAllAttachmentMeta groups attachment metadata by memo for list views.
+func (s *ServerStore) ListAllAttachmentMeta() (map[string][]AttachmentMeta, error) {
+	rows, err := s.db.Query(`SELECT uuid, memo_uuid, filename, mime, size, created_at FROM memo_attachments ORDER BY created_at ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string][]AttachmentMeta{}
+	for rows.Next() {
+		var a AttachmentMeta
+		if err := rows.Scan(&a.UUID, &a.MemoUUID, &a.Filename, &a.Mime, &a.Size, &a.CreatedAt); err != nil {
+			return nil, err
+		}
+		out[a.MemoUUID] = append(out[a.MemoUUID], a)
+	}
+	return out, rows.Err()
+}
+
+func (s *ServerStore) GetAttachment(uuid string) (AttachmentMeta, []byte, error) {
+	var a AttachmentMeta
+	var data []byte
+	err := s.db.QueryRow(`SELECT uuid, memo_uuid, filename, mime, size, created_at, data FROM memo_attachments WHERE uuid = ?`, uuid).
+		Scan(&a.UUID, &a.MemoUUID, &a.Filename, &a.Mime, &a.Size, &a.CreatedAt, &data)
+	return a, data, err
+}
+
+func (s *ServerStore) DeleteAttachment(uuid string) error {
+	_, err := s.db.Exec(`DELETE FROM memo_attachments WHERE uuid = ?`, uuid)
+	return err
+}
+
+func (s *ServerStore) DeleteAttachmentsOfMemo(memoUUID string) error {
+	_, err := s.db.Exec(`DELETE FROM memo_attachments WHERE memo_uuid = ?`, memoUUID)
+	return err
 }

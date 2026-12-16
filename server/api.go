@@ -190,6 +190,7 @@ func memoDTO(m model.MemoSync) map[string]interface{} {
 		"id": m.UUID, "title": m.Title, "content": m.Content,
 		"createdAt": formatDisplayTime(m.CreatedAt), "updatedAt": formatDisplayTime(m.UpdatedAt),
 		"createdAtRaw": m.CreatedAt, "updatedAtRaw": m.UpdatedAt,
+		"attachments": []map[string]interface{}{},
 	}
 }
 
@@ -211,8 +212,15 @@ func (srv *Server) handleListMemos(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := []map[string]interface{}{}
+	atts, _ := srv.store.ListAllAttachmentMeta()
 	for _, m := range memos {
-		out = append(out, memoDTO(m))
+		dto := memoDTO(m)
+		list := []map[string]interface{}{}
+		for _, a := range atts[m.UUID] {
+			list = append(list, attachmentDTO(a))
+		}
+		dto["attachments"] = list
+		out = append(out, dto)
 	}
 	writeJSON(w, 200, out)
 }
@@ -262,6 +270,7 @@ func (srv *Server) handleDeleteMemo(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
+	_ = srv.store.DeleteAttachmentsOfMemo(uuid)
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
@@ -429,9 +438,9 @@ func subDTO(s model.SubSync, now time.Time) map[string]interface{} {
 		"id": s.UUID, "name": s.Name, "expiry": s.ExpiryDate,
 		"remindDays": s.RemindDays, "price": s.Price, "notes": s.Notes,
 		"url": s.URL, "username": s.Username, "passwordEnc": s.PasswordEnc,
-		"hasPassword": s.PasswordEnc != "",
+		"hasPassword":  s.PasswordEnc != "",
 		"periodMonths": model.NormalizePeriodMonths(s.PeriodMonths),
-		"autoRenew": s.AutoRenew, "daysLeft": days, "status": status,
+		"autoRenew":    s.AutoRenew, "daysLeft": days, "status": status,
 		"createdAt": s.CreatedAt,
 	}
 }
@@ -480,7 +489,7 @@ func (srv *Server) handleSaveSub(w http.ResponseWriter, r *http.Request) {
 		RemindDays: req.RemindDays, Price: req.Price, Notes: req.Notes,
 		URL: req.URL, Username: req.Username, PasswordEnc: req.PasswordEnc,
 		PeriodMonths: model.NormalizePeriodMonths(req.PeriodMonths),
-		AutoRenew: req.AutoRenew, CreatedAt: req.CreatedAt,
+		AutoRenew:    req.AutoRenew, CreatedAt: req.CreatedAt,
 		UpdatedAt: now, DeviceID: "web",
 	}
 	if sub.RemindDays == "" {

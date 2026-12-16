@@ -27,20 +27,43 @@ func initServerKey(secret string) {
 	serverKey = h[:]
 }
 
-func encryptBlob(plain string) (string, error) {
+func encryptBytes(plain []byte) ([]byte, error) {
 	block, err := aes.NewCipher(serverKey)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	gcm, err := cipher.NewGCM(block)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	nonce := make([]byte, gcm.NonceSize())
 	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
+		return nil, err
+	}
+	return gcm.Seal(nonce, nonce, plain, nil), nil
+}
+
+func decryptBytes(enc []byte) ([]byte, error) {
+	block, err := aes.NewCipher(serverKey)
+	if err != nil {
+		return nil, err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
+	if len(enc) < gcm.NonceSize() {
+		return nil, fmt.Errorf("ciphertext too short")
+	}
+	return gcm.Open(nil, enc[:gcm.NonceSize()], enc[gcm.NonceSize():], nil)
+}
+
+func encryptBlob(plain string) (string, error) {
+	enc, err := encryptBytes([]byte(plain))
+	if err != nil {
 		return "", err
 	}
-	return base64.StdEncoding.EncodeToString(gcm.Seal(nonce, nonce, []byte(plain), nil)), nil
+	return base64.StdEncoding.EncodeToString(enc), nil
 }
 
 func decryptBlob(enc string) (string, error) {
@@ -48,18 +71,7 @@ func decryptBlob(enc string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	block, err := aes.NewCipher(serverKey)
-	if err != nil {
-		return "", err
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return "", err
-	}
-	if len(raw) < gcm.NonceSize() {
-		return "", fmt.Errorf("ciphertext too short")
-	}
-	pt, err := gcm.Open(nil, raw[:gcm.NonceSize()], raw[gcm.NonceSize():], nil)
+	pt, err := decryptBytes(raw)
 	return string(pt), err
 }
 
