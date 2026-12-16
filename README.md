@@ -2,6 +2,22 @@
 
 备忘录、加密保险箱与订阅到期提醒，Go + Wails 桌面版 + 网页版，本地版与网页版双向同步。
 
+## 下载（v1.1.0）
+
+- **Windows 桌面版**：[xiaoguanjia.exe](https://github.com/nnlovecc/xiaoguanjia/releases/download/v1.1.0/xiaoguanjia.exe)，下载直接运行
+- **网页版部署包**：[xiaoguanjia-server-v1.1.0.zip](https://github.com/nnlovecc/xiaoguanjia/releases/download/v1.1.0/xiaoguanjia-server-v1.1.0.zip)，内含 Linux amd64 / arm64 两套服务器程序与部署说明，按服务器架构选一套
+- 全部版本见 [Releases](https://github.com/nnlovecc/xiaoguanjia/releases)
+
+## 仓库结构
+
+| 路径 | 说明 |
+|---|---|
+| 根目录 `*.go`（`main.go`、`app.go`、`sync.go` 等） | Windows 桌面版（Wails）入口与本地逻辑 |
+| `server/` | **网页版后端**（Go + MySQL），提供网页界面与同步接口，附件接口也在此 |
+| `frontend/` | 桌面版与网页版**共用**的前端（`app.js` / `style.css` / `index.html`），网页版由 `server/` 内嵌提供 |
+| `internal/` | 两版共用逻辑：加密、本地存储、提醒、同步客户端等 |
+| `server-package/`、`server-package-arm64/` | 网页版部署包模板（部署说明、config 示例、systemd、Docker），区别只在放入的二进制架构 |
+
 ## 功能
 
 - **备忘录**：快速记事，支持搜索；桌面版与网页版都可插入图片与附件（粘贴图片、上传文件，单个上限 10MB、每条最多 20 个，加密存储，开启同步后双向同步，离线可用）
