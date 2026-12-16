@@ -2,10 +2,10 @@
 
 备忘录、加密保险箱与订阅到期提醒，Go + Wails 桌面版 + 网页版，本地版与网页版双向同步。
 
-## 下载（v1.1.0）
+## 下载（v1.1.1）
 
-- **Windows 桌面版**：[xiaoguanjia.exe](https://github.com/nnlovecc/xiaoguanjia/releases/download/v1.1.0/xiaoguanjia.exe)，下载直接运行
-- **网页版部署包**：[xiaoguanjia-server-v1.1.0.zip](https://github.com/nnlovecc/xiaoguanjia/releases/download/v1.1.0/xiaoguanjia-server-v1.1.0.zip)，内含 Linux amd64 / arm64 两套服务器程序与部署说明，按服务器架构选一套
+- **Windows 桌面版**：[xiaoguanjia.exe](https://github.com/nnlovecc/xiaoguanjia/releases/download/v1.1.1/xiaoguanjia.exe)，下载直接运行
+- **网页版部署包**：[xiaoguanjia-server-v1.1.1.zip](https://github.com/nnlovecc/xiaoguanjia/releases/download/v1.1.1/xiaoguanjia-server-v1.1.1.zip)，内含 Linux amd64 / arm64 两套服务器程序与部署说明，按服务器架构选一套
 - 全部版本见 [Releases](https://github.com/nnlovecc/xiaoguanjia/releases)
 
 ## 仓库结构
@@ -30,6 +30,8 @@
 需要 Go 与 Wails v2：
 
 ```bash
+# 先生成 Windows 图标/清单资源（否则 exe 无图标），产物 rsrc_windows_amd64.syso 已在仓库中
+# go run github.com/akavel/rsrc@latest -arch amd64 -ico icon.ico -manifest app.manifest -o rsrc_windows_amd64.syso
 CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -tags "desktop,production" -ldflags "-H=windowsgui -s -w" -o 小管家.exe .
 ```
 
