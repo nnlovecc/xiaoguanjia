@@ -1,0 +1,9 @@
+{
+  "appId": "com.nnlovecc.xiaoguanjia",
+  "appName": "小管家",
+  "webDir": "www",
+  "server": {
+    "url": "https://gj.nnlovecc.com",
+    "allowNavigation": ["gj.nnlovecc.com"]
+  }
+}
