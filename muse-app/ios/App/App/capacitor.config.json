@@ -1,0 +1,13 @@
+{
+  "appId": "com.nnlovecc.muse",
+  "appName": "Muse",
+  "webDir": "www",
+  "server": {
+    "url": "https://muse.ai",
+    "allowNavigation": [
+      "muse.ai",
+      "*.muse.ai"
+    ]
+  },
+  "packageClassList": []
+}
