@@ -2,4 +2,4 @@
 
 Capacitor shell for https://gj.nnlovecc.com. Unsigned IPA built by GitHub Actions (macos matrix), install with TrollStore.
 
-Re-triggered 2026-12-27 round 16: previous runs were cancelled before acquiring a macOS runner (capacity), not a code failure.
+Re-triggered 2026-12-27 round 17: previous runs were cancelled before acquiring a macOS runner (capacity), not a code failure.
