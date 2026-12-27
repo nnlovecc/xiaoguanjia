@@ -5,8 +5,7 @@
   "server": {
     "url": "https://muse.ai",
     "allowNavigation": [
-      "muse.ai",
-      "*.muse.ai"
+      "*"
     ]
   },
   "plugins": {
