@@ -1,0 +1,55 @@
+workflows:
+  ios-unsigned-ipa:
+    name: Build iOS IPA (unsigned)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      node: 20
+      xcode: latest
+      cocoapods: default
+    scripts:
+      - name: Install dependencies
+        script: |
+          cd ios-app
+          npm ci
+      - name: Generate app icon from icon.png.b64
+        script: |
+          base64 -D -i ios-app/icon.png.b64 -o /tmp/icon-src.png
+          sips -s format jpeg -s formatOptions best /tmp/icon-src.png --out /tmp/icon-flat.jpg
+          sips -s format png /tmp/icon-flat.jpg --out /tmp/icon.png
+          ICON_DIR=ios-app/ios/App/App/Assets.xcassets/AppIcon.appiconset
+          sips -z 1024 1024 /tmp/icon.png --out "$ICON_DIR/AppIcon-512@2x.png"
+          SPLASH_DIR=ios-app/ios/App/App/Assets.xcassets/Splash.imageset
+          for f in splash-2732x2732.png splash-2732x2732-1.png splash-2732x2732-2.png; do
+            sips -z 2732 2732 /tmp/icon.png --out "$SPLASH_DIR/$f"
+          done
+      - name: Capacitor sync
+        script: |
+          cd ios-app
+          npx cap sync ios
+      - name: Build unsigned .app
+        script: |
+          cd ios-app/ios/App
+          xcodebuild \
+            -workspace App.xcworkspace \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath "$CM_BUILD_DIR/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+      - name: Package IPA
+        script: |
+          APP_PATH=$(find "$CM_BUILD_DIR/DerivedData/Build/Products/Release-iphoneos" -maxdepth 1 -name '*.app' | head -1)
+          echo "App: $APP_PATH"
+          test -n "$APP_PATH"
+          rm -rf Payload xiaoguanjia.ipa
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          zip -qr xiaoguanjia.ipa Payload
+          ls -lh xiaoguanjia.ipa
+          unzip -l xiaoguanjia.ipa | head -20
+    artifacts:
+      - "*.ipa"
