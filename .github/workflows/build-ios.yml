@@ -9,12 +9,17 @@ on:
 
 jobs:
   build:
-  strategy:
-    fail-fast: false
-    matrix:
-      os: [macos-15-intel, macos-26, macos-15, macos-15-intel, macos-26]
-        runs-on: ${{ matrix.os }}
-    steps:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          -    { os: macos-15-intel, attempt: 1 }
+          - { os: macos-26, attempt: 2 }
+          - { os: macos-15, attempt: 3 }
+          - { os: macos-15-intel, attempt: 4 }
+          - { os: macos-26, attempt: 5 }
+      runs-on: ${{ matrix.os }}
+      steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
@@ -70,6 +75,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: xiaoguanjia-ipa-${{ strategy.job-index }}
+          name: xiaoguanjia-ipa-${{ matrix.attempt }}
           path: xiaoguanjia.ipa
           if-no-files-found: error
+          
