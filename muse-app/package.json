@@ -1,6 +1,6 @@
 {
   "name": "muse-ios",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "private": true,
   "description": "Muse iOS shell (Capacitor, loads https://muse.ai)",
   "scripts": {
