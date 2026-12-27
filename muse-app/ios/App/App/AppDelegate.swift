@@ -1,6 +1,31 @@
 import UIKit
 import Capacitor
 
+// Top-only safe area: shift the WebView below the Dynamic Island / status bar,
+// keep the bottom edge pinned to the screen bottom (send button stays visible).
+// @objc exposes the class to the storyboard runtime lookup by name.
+@objc(MainViewController)
+class MainViewController: CAPBridgeViewController {
+    override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .black
+        webView?.backgroundColor = .black
+        webView?.scrollView.contentInsetAdjustmentBehavior = .never
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        guard let wv = webView else { return }
+        let top = view.safeAreaInsets.top
+        let target = CGRect(x: 0, y: top, width: view.bounds.width, height: view.bounds.height - top)
+        if wv.frame != target {
+            wv.frame = target
+        }
+    }
+}
+
 @UIApplicationMain
 class AppDelegate: UIResponder, UIApplicationDelegate {
 
