@@ -1,6 +1,21 @@
 import UIKit
 import Capacitor
 
+// Only inset the top (Dynamic Island / status bar); keep bottom flush so
+// the web UI's send button is not squeezed out.
+class MainViewController: CAPBridgeViewController {
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        guard let wv = webView else { return }
+        view.backgroundColor = .black
+        wv.scrollView.contentInsetAdjustmentBehavior = .never
+        let top = view.safeAreaInsets.top
+        let target = CGRect(x: 0, y: top, width: view.bounds.width, height: view.bounds.height - top)
+        if wv.frame != target { wv.frame = target }
+    }
+    override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
+}
+
 @UIApplicationMain
 class AppDelegate: UIResponder, UIApplicationDelegate {
 
