@@ -13,13 +13,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          -    { os: macos-15-intel, attempt: 1 }
+          - { os: macos-15-intel, attempt: 1 }
           - { os: macos-26, attempt: 2 }
           - { os: macos-15, attempt: 3 }
           - { os: macos-15-intel, attempt: 4 }
           - { os: macos-26, attempt: 5 }
-      runs-on: ${{ matrix.os }}
-      steps:
+    runs-on: ${{ matrix.os }}
+    steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
