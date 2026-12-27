@@ -1,6 +1,6 @@
 {
   "name": "muse-ios",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
   "description": "Muse iOS shell (Capacitor, loads https://muse.ai)",
   "scripts": {
@@ -8,7 +8,8 @@
   },
   "dependencies": {
     "@capacitor/core": "^6.2.0",
-    "@capacitor/ios": "^6.2.0"
+    "@capacitor/ios": "^6.2.0",
+    "@capacitor/status-bar": "^6.0.3"
   },
   "devDependencies": {
     "@capacitor/cli": "^6.2.0"

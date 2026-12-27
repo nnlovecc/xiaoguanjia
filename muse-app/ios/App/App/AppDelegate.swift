@@ -1,6 +1,5 @@
 import UIKit
 import Capacitor
-import WebKit
 
 @UIApplicationMain
 class AppDelegate: UIResponder, UIApplicationDelegate {
@@ -49,19 +48,3 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
 }
 
-// Keep the web view inside the safe area so the Dynamic Island / status bar
-// never covers the remote page header (muse.ai has no safe-area padding).
-class MainViewController: CAPBridgeViewController {
-    override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
-
-    override func viewDidLayoutSubviews() {
-        super.viewDidLayoutSubviews()
-        view.backgroundColor = .black
-        guard let webView = webView else { return }
-        webView.scrollView.contentInsetAdjustmentBehavior = .never
-        let safeFrame = view.safeAreaLayoutGuide.layoutFrame
-        if webView.frame != safeFrame {
-            webView.frame = safeFrame
-        }
-    }
-}
